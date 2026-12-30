@@ -1,0 +1,1350 @@
+﻿<!DOCTYPE html>
+<html>
+  <head>
+    <title>MajerPlayer</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      :root {
+        --bg: #000000;
+        --fg: #ffffff;
+        --muted: #a0a0a0;
+        --accent: #bb86fc;
+        --accent-glow: rgba(187, 134, 252, 0.6);
+        --glow-left: rgba(110, 60, 160, 0.55);
+        --glow-right: rgba(110, 60, 160, 0.55);
+        --glow-center: rgba(130, 80, 180, 0.45);
+        --glass: rgba(20, 20, 20, 0.5);
+        --glass-strong: rgba(30, 30, 30, 0.7);
+        --glass-border: rgba(255, 255, 255, 0.08);
+        --card: rgba(255, 255, 255, 0.03);
+        font-size: 14px;
+      }
+      @font-face {
+        font-family: 'System';
+        src: local('-apple-system'), local('BlinkMacSystemFont'), local('Segoe UI'), local('Roboto');
+      }
+      html, body { height: 100%; width: 100%; overflow: hidden; }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font-family: 'System', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* ===== FULL-BLEED ART BACKGROUND ===== */
+      #bgArt {
+        position: fixed;
+        inset: 0;
+        z-index: -3;
+        background: var(--bg);
+        transition: background 0.6s ease;
+      }
+      #bgArt img {
+        width: 100%; height: 100%;
+        object-fit: cover;
+        opacity: 0.18;
+        filter: blur(90px);
+        transition: opacity 0.6s ease, filter 0.6s ease;
+      }
+      #bgArt.has-art img { opacity: 0.30; filter: blur(110px); }
+
+      /* ===== AMBIENT GLOW LAYER (video-frame ambilight) ===== */
+      #ambientGlow {
+        position: fixed;
+        inset: 0;
+        pointer-events: none !important;
+        z-index: -2;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+        background:
+          radial-gradient(ellipse at 0% 0%, var(--glow-left) 0%, transparent 65%),
+          radial-gradient(ellipse at 100% 0%, var(--glow-right) 0%, transparent 65%),
+          radial-gradient(ellipse at 0% 100%, var(--glow-left) 0%, transparent 65%),
+          radial-gradient(ellipse at 100% 100%, var(--glow-right) 0%, transparent 65%),
+          radial-gradient(ellipse at 50% 0%, var(--glow-center) 0%, transparent 80%),
+          radial-gradient(ellipse at 50% 100%, var(--glow-center) 0%, transparent 80%),
+          radial-gradient(ellipse at 0% 50%, var(--glow-left) 0%, transparent 75%),
+          radial-gradient(ellipse at 100% 50%, var(--glow-right) 0%, transparent 75%),
+          radial-gradient(ellipse at 50% 50%, var(--glow-center) 0%, transparent 90%);
+      }
+      #ambientGlow.video-pos {
+        background:
+          radial-gradient(ellipse at var(--gx,50%) var(--gy,50%), var(--glow-center) 0%, transparent 40%),
+          radial-gradient(ellipse at calc(var(--gx,50%) - 25%) calc(var(--gy,50%) - 25%), var(--glow-left) 0%, transparent 55%),
+          radial-gradient(ellipse at calc(var(--gx,50%) + 25%) calc(var(--gy,50%) + 25%), var(--glow-right) 0%, transparent 55%),
+          radial-gradient(ellipse at 0% 0%, var(--glow-left) 0%, transparent 70%),
+          radial-gradient(ellipse at 100% 0%, var(--glow-right) 0%, transparent 70%),
+          radial-gradient(ellipse at 0% 100%, var(--glow-left) 0%, transparent 70%),
+          radial-gradient(ellipse at 100% 100%, var(--glow-right) 0%, transparent 70%),
+          radial-gradient(ellipse at 50% 50%, var(--glow-center) 0%, transparent 92%);
+      }
+      #ambientGlow.active { opacity: 1; }
+
+      /* ===== SUBTLE VIGNETTE ===== */
+      #vignette {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 999;
+        background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.12) 100%);
+      }
+
+      /* ===== APP LAYOUT ===== */
+      #app {
+        flex: 1;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 0;
+        padding: 12px 28px 36px;
+        max-width: 100%;
+        width: 100%;
+        min-height: 0;
+      }
+
+      /* ===== HEADER ===== */
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 32px;
+      }
+      .app-badge {
+        font-size: 0.83rem;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--muted);
+        opacity: 0.5;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .app-badge::before {
+        content: '';
+        width: 4px; height: 4px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 8px var(--accent);
+        animation: pulse 2s ease-in-out infinite;
+      }
+      @keyframes pulse { 0%,100% { opacity: 0.6; transform: scale(1); } 50% { opacity: 1; transform: scale(1.1); } }
+
+      .header-actions { display: flex; gap: 5px; }
+      .icon-btn {
+        width: 28px; height: 28px;
+        border: 1px solid var(--glass-border);
+        border-radius: 8px;
+        background: var(--glass);
+        backdrop-filter: blur(20px);
+        color: var(--fg);
+        cursor: pointer;
+        font-size: 11px;
+        display: flex; align-items: center; justify-content: center;
+        transition: all 0.2s ease;
+      }
+      .icon-btn:hover { border-color: var(--accent); background: var(--glass-strong); transform: translateY(-1px); }
+
+      /* ===== MAIN CONTENT - TWO COLUMN ===== */
+      main {
+        display: grid;
+        grid-template-columns: 1fr 380px;
+        gap: 20px;
+        align-items: center;
+        min-height: 0;
+      }
+
+      /* ===== LEFT: ART HERO ===== */
+      .hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+      }
+
+      #artWrap {
+        width: 100%;
+        max-width: 576px;
+        aspect-ratio: 16 / 9;
+        border-radius: 4px;
+        overflow: hidden;
+        background: transparent;
+        box-shadow:
+          0 0 0 1px var(--glass-border),
+          0 16px 32px -10px rgba(0,0,0,0.85),
+          0 0 80px -30px var(--accent-glow);
+        transition: box-shadow 0.8s ease, transform 0.3s ease;
+        position: relative;
+      }
+            #artImg {
+        width: 100%; height: 100%;
+        object-fit: cover;
+        transition: opacity 0.5s ease;
+      }
+      #artWrap iframe { width: 100%; height: 100%; border: none; }
+
+      .track-info {
+        text-align: center;
+        width: 100%;
+        max-width: 720px;
+      }
+      #title {
+        font-size: clamp(1.2rem, 2vw, 1.8rem);
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 4px;
+        background: linear-gradient(135deg, var(--fg) 0%, var(--accent) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+      }
+      #artist {
+        font-size: clamp(0.85rem, 1vw, 1rem);
+        font-weight: 300;
+        color: var(--muted);
+        letter-spacing: 0.01em;
+      }
+
+      /* ===== CONTROLS BAR ===== */
+      .controls-bar {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        width: 100%;
+        max-width: 720px;
+      }
+
+      .transport {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .transport-btn {
+        border: none;
+        background: transparent;
+        color: var(--fg);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.1s, opacity 0.1s;
+        padding: 6px;
+        min-width: 36px;
+        min-height: 36px;
+      }
+      .transport-btn:hover { transform: scale(1.1); }
+      .transport-btn:active { transform: scale(0.95); }
+      .transport-btn.secondary { opacity: 0.5; font-size: 16px; }
+      .transport-btn.secondary:hover { opacity: 1; transform: scale(1.12); }
+      .transport-btn.play-pause {
+        width: 44px; height: 44px;
+        border-radius: 50%;
+        background: var(--fg);
+        color: var(--bg);
+        font-size: 18px;
+        box-shadow:
+          0 0 0 1px var(--glass-border),
+          0 6px 18px -6px rgba(0,0,0,0.8),
+          0 0 32px -14px var(--accent-glow);
+        transition: all 0.2s ease;
+      }
+      .transport-btn.play-pause:hover {
+        transform: scale(1.06);
+        box-shadow:
+          0 0 0 1px var(--glass-border),
+          0 10px 26px -10px rgba(0,0,0,0.9),
+          0 0 40px -16px var(--accent-glow);
+      }
+
+      .progress-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+      }
+      .time { font-size: 0.7rem; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; min-width: 46px; }
+      .time.end { text-align: right; }
+      .progress-track {
+        flex: 1;
+        height: 4px;
+        background: var(--glass-border);
+        border-radius: 2px;
+        cursor: pointer;
+        position: relative;
+        overflow: hidden;
+      }
+      .progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, var(--fg), var(--accent));
+        border-radius: 2px;
+        width: 0%;
+        transition: width 0.1s linear;
+        box-shadow: 0 0 22px var(--accent-glow);
+      }
+
+      .volume-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        max-width: 480px;
+        margin-top: 6px;
+      }
+      .vol-icon { font-size: 16px; color: var(--muted); }
+      .volume-slider {
+        flex: 1;
+        height: 4px;
+        -webkit-appearance: none;
+        appearance: none;
+        background: var(--glass-border);
+        border-radius: 2px;
+        cursor: pointer;
+      }
+      .volume-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 14px; height: 14px;
+        border-radius: 50%;
+        background: var(--fg);
+        cursor: pointer;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.5), 0 0 0 2px var(--accent);
+        transition: transform 0.1s, box-shadow 0.1s;
+      }
+      .volume-slider::-webkit-slider-thumb:hover { transform: scale(1.25); box-shadow: 0 2px 14px rgba(0,0,0,0.5), 0 0 0 3px var(--accent); }
+      .volume-slider::-moz-range-thumb {
+        width: 14px; height: 14px;
+        border: none;
+        border-radius: 50%;
+        background: var(--fg);
+        cursor: pointer;
+      }
+
+      /* ===== RIGHT: QUEUE PANEL ===== */
+      .queue-panel {
+        background: var(--glass);
+        backdrop-filter: blur(30px);
+        border: 1px solid var(--glass-border);
+        border-radius: 14px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        width: 100%;
+        max-height: 100%;
+        box-shadow:
+          0 0 0 1px var(--glass-border),
+          0 30px 80px -20px rgba(0,0,0,0.7);
+      }
+      .queue-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--glass-border);
+      }
+      .queue-title {
+        font-size: 0.715rem;
+        font-weight: 600;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--muted);
+        opacity: 0.8;
+      }
+      .queue-count {
+        font-size: 1.04rem;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      #queue {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px 14px;
+      }
+      .queue-section { margin-bottom: 16px; }
+      .queue-section-title {
+        font-size: 0.715rem;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+        opacity: 0.6;
+        padding: 3px 3px 7px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .queue-section-title::before {
+        content: '';
+        width: 4px; height: 4px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .queue-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        cursor: pointer;
+        border-radius: 14px;
+        transition: background 0.12s ease;
+        position: relative;
+        user-select: none;
+      }
+      .queue-item:hover {
+        background: var(--card);
+        transform: translateX(2px) translateZ(0);
+      }
+      .queue-item:active {
+        transform: translateX(1px) scale(0.995) translateZ(0);
+      }
+      .queue-item.active {
+        background: linear-gradient(90deg, rgba(255,51,102,0.15), transparent);
+      }
+      .queue-item.active .song { color: var(--accent); }
+      .queue-item.active .meta { color: var(--accent); }
+      .queue-item img {
+        width: 36px; height: 36px;
+        border-radius: 6px;
+        object-fit: cover;
+        flex-shrink: 0;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+        transition: filter 0.15s ease;
+      }
+      .queue-item .text { flex: 1; min-width: 0; text-align: left; }
+      .queue-item .song {
+        font-size: 0.78rem;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        line-height: 1.3;
+      }
+      .queue-item .meta {
+        font-size: 0.62rem;
+        color: var(--muted);
+        margin-top: 2px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        opacity: 0.85;
+      }
+
+      .empty-queue {
+        text-align: center;
+        color: var(--muted);
+        padding: 60px 20px;
+        font-size: 0.85rem;
+        opacity: 0.4;
+        line-height: 1.6;
+      }
+
+      /* ===== VIDEO ERROR ===== */
+      #videoError {
+        display: none;
+        width: 100%; height: 100%;
+        align-items: center; justify-content: center;
+        background: rgba(0,0,0,0.9);
+        color: var(--muted);
+        flex-direction: column; gap: 20px;
+        position: absolute; top: 0; left: 0;
+        z-index: 10;
+        padding: 40px;
+        text-align: center;
+      }
+      #videoError span { font-size: 1rem; font-weight: 300; }
+      #videoError button {
+        padding: 12px 28px;
+        background: var(--fg);
+        color: var(--bg);
+        border: none;
+        border-radius: 100px;
+        font-weight: 600;
+        font-size: 0.75rem;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: transform 0.1s, box-shadow 0.1s;
+      }
+      #videoError button:hover { transform: scale(1.05); box-shadow: 0 8px 30px rgba(255,255,255,0.2); }
+
+      /* ===== SCROLLBAR ===== */
+      ::-webkit-scrollbar { width: 4px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: var(--glass-border); border-radius: 2px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.15); }
+
+      /* ===== RESPONSIVE ===== */
+      @media (max-width: 1400px) {
+        main { grid-template-columns: 1fr 340px; gap: 20px; }
+      }
+      @media (max-width: 1100px) {
+        main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+        .queue-panel { max-height: 45vh; }
+        #app { padding: 12px 20px; }
+      }
+
+      /* ===== AMBIENT LIGHT SETTINGS ===== */
+      #settingsPanel {
+        position: fixed;
+        top: 60px;
+        right: 20px;
+        width: 280px;
+        background: rgba(20, 20, 20, 0.92);
+        backdrop-filter: blur(20px);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 20px;
+        z-index: 100;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+        pointer-events: auto;
+      }
+      #settingsPanel.hidden { display: none; pointer-events: none; }
+      #settingsPanel h3 {
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin-bottom: 16px;
+        letter-spacing: 0.04em;
+      }
+      .setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+        gap: 12px;
+      }
+      .setting-row label {
+        font-size: 0.78rem;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .setting-row input[type="range"] {
+        width: 140px;
+        accent-color: var(--accent);
+      }
+      .setting-row select {
+        background: rgba(255,255,255,0.06);
+        color: var(--fg);
+        border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 8px;
+        padding: 6px 8px;
+        font-size: 0.78rem;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .settings-close {
+        margin-top: 8px;
+        width: 100%;
+        padding: 10px;
+        background: var(--fg);
+        color: var(--bg);
+        border: none;
+        border-radius: 100px;
+        font-weight: 600;
+        font-size: 0.78rem;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bgArt"><img id="bgImg" src="" alt=""></div>
+    <div id="ambientGlow"></div>
+    <div id="vignette"></div>
+
+      <div id="settingsPanel" class="settings-panel hidden">
+        <div class="settings-inner">
+          <h3>Ambient Light</h3>
+          <div class="setting-row">
+            <label>Intensity</label>
+            <input type="range" id="setIntensity" min="0" max="1" step="0.05" value="1">
+          </div>
+          <div class="setting-row">
+            <label>Spread</label>
+            <input type="range" id="setSpread" min="30" max="100" step="5" value="70">
+          </div>
+          <div class="setting-row">
+            <label>Brightness boost</label>
+            <input type="range" id="setBoost" min="0" max="100" step="5" value="50">
+          </div>
+          <div class="setting-row">
+            <label>Position</label>
+            <select id="setPosition">
+              <option value="video">Emanate from video</option>
+              <option value="screen">Fill whole screen</option>
+            </select>
+          </div>
+          <button id="closeSettings" class="settings-close">Close</button>
+        </div>
+      </div>
+
+    <div id="app">
+      <header>
+        <span class="app-badge">MajerPlayer</span>
+        <div class="header-actions">
+          <button class="icon-btn" id="videoToggle" onclick="toggleVideoMode()" title="Toggle Video/Art">V</button>
+          <button class="icon-btn" id="settingsBtn" onclick="toggleSettings()" title="Ambient Light Settings">⚙</button>
+          <button class="icon-btn" id="reloadExt" onclick="reloadExtension()" title="Reload Extension">↻</button>
+        </div>
+      </header>
+
+      <main>
+        <div class="hero">
+          <div id="artWrap">
+            <img id="artImg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect fill='%23111' width='100' height='100'/%3E%3Ctext x='50' y='55' font-size='8' fill='%23333' text-anchor='middle'%3EMajerPlayer%3C/text%3E%3C/svg%3E" alt="Art">
+            <div id="videoError">
+              <span>Video can't be embedded</span>
+              <button onclick="toggleVideoMode()">Back to Art</button>
+            </div>
+          </div>
+
+          <div class="track-info">
+            <div id="title">MajerPlayer</div>
+            <div id="artist">Connect YouTube to start</div>
+          </div>
+
+          <div class="controls-bar">
+            <div class="transport">
+              <button class="transport-btn secondary" onclick="sendControl({action:'prev'})" title="Previous">⏮</button>
+              <button class="transport-btn play-pause" id="playBtn" onclick="sendControl({action:'togglePlay'})">▶</button>
+              <button class="transport-btn secondary" onclick="sendControl({action:'next'})" title="Next">⏭</button>
+            </div>
+
+            <div class="progress-row">
+              <span class="time" id="currentTime">0:00</span>
+              <div class="progress-track" id="progressBar" onclick="seekProgress(event)">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+              <span class="time end" id="duration">0:00</span>
+            </div>
+
+            <div class="volume-row">
+              <span class="vol-icon" id="volIcon">🔊</span>
+              <input type="range" class="volume-slider" id="volSlider" min="0" max="1" step="0.01" value="0.85" oninput="sendControl({action:'setVolume', value:parseFloat(this.value)}); updateVolIcon(this.value)">
+            </div>
+          </div>
+        </div>
+
+        <aside class="queue-panel" style="position:relative; z-index:2147483647;">
+          <div class="queue-header">
+            <span class="queue-title">Up Next</span>
+            <span class="queue-count" id="queueCount">0</span>
+          </div>
+          <div id="queue" style="position:relative; z-index:2147483647;">
+            <div id="queueContent" style="position:relative; z-index:2147483647;">
+              <div class="empty-queue">Play something on YouTube<br>to see the queue</div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script>
+      const { ipcRenderer } = require('electron');
+      const artWrap = document.getElementById('artWrap');
+      let artImg = document.getElementById('artImg');
+      const bgImg = document.getElementById('bgImg');
+      const bgArt = document.getElementById('bgArt');
+      const titleEl = document.getElementById('title');
+      const artistEl = document.getElementById('artist');
+      const playBtn = document.getElementById('playBtn');
+      const queueContent = document.getElementById('queueContent');
+      const queueCount = document.getElementById('queueCount');
+      const videoToggle = document.getElementById('videoToggle');
+      const progressBar = document.getElementById('progressBar');
+      const progressFill = document.getElementById('progressFill');
+      const currentTimeEl = document.getElementById('currentTime');
+      const durationEl = document.getElementById('duration');
+      const volSlider = document.getElementById('volSlider');
+      const volIcon = document.getElementById('volIcon');
+      const ambientGlow = document.getElementById('ambientGlow');
+
+      let videoMode = false;
+      let currentVideoId = null;
+      let currentTitle = null;
+      let currentArtist = null;
+      let history = [];
+      let upcoming = [];
+      let ytPlayer = null;
+      let isPlaying = false;
+      let duration = 0;
+      let progressUpdateInterval = null;
+
+      // ---- Dynamic accent color from album art ----
+      function updateAccentColor(img) {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 60; canvas.height = 60;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 60, 60);
+          const data = ctx.getImageData(0, 0, 60, 60).data;
+          let r = 0, g = 0, b = 0, count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const brightness = (data[i] + data[i+1] + data[i+2]) / 3;
+            // Skip near-black, near-white, and very desaturated
+            const saturation = Math.max(data[i], data[i+1], data[i+2]) - Math.min(data[i], data[i+1], data[i+2]);
+            if (brightness > 25 && brightness < 230 && saturation > 30) {
+              r += data[i]; g += data[i+1]; b += data[i+2]; count++;
+            }
+          }
+          if (count > 10) {
+            r = Math.round(r / count); g = Math.round(g / count); b = Math.round(b / count);
+            const rgb = `rgb(${r},${g},${b})`;
+            const hex = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+            document.documentElement.style.setProperty('--accent', rgb);
+            document.documentElement.style.setProperty('--accent-glow', `rgba(${r},${g},${b},0.7)`);
+            // Subtle text gradient
+            titleEl.style.background = `linear-gradient(135deg, #fff 0%, ${rgb} 100%)`;
+            return rgb;
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      function applyAccent(rgb) {
+        if (!rgb) return;
+        const [r, g, b] = rgb.match(/\d+/g).map(Number);
+        ambientGlow.style.background = `
+          radial-gradient(ellipse at 50% 0%, rgba(${r},${g},${b},0.85) 0%, transparent 40%),
+          radial-gradient(ellipse at 50% 100%, rgba(${r},${g},${b},0.85) 0%, transparent 40%),
+          radial-gradient(ellipse at 0% 50%, rgba(${r},${g},${b},0.85) 0%, transparent 40%),
+          radial-gradient(ellipse at 100% 50%, rgba(${r},${g},${b},0.85) 0%, transparent 40%),
+          radial-gradient(ellipse at center, rgba(${r},${g},${b},0.75) 0%, transparent 55%)
+        `;
+        ambientGlow.classList.add('active');
+        bgArt.classList.add('has-art');
+        // Subtle border glow on art wrap
+        artWrap.style.boxShadow = `
+          0 0 0 1px rgba(255,255,255,0.08),
+          0 40px 80px -20px rgba(0,0,0,0.8),
+          0 0 200px -50px rgba(${r},${g},${b},0.5)
+        `;
+      }
+
+      // Ambilight: dual source
+      // - Art mode: sample local artwork at ~30fps (works fullscreen, no extension needed)
+      // - Video mode: use extension's video-frame sampling (requires YouTube tab visible)
+      let lastAmbientKey = '';
+      let ambilightInterval = null;
+      let videoModeAmbilightListener = null;
+
+      // Last valid ambient colors (prevents black flashing when a frame fails to sample)
+      let lastValidAmbient = null;
+
+      function applyAmbient(amb) {
+        if (!amb) {
+          // If sampling returned null for a frame, keep the last valid ambient
+          // colors instead of cutting to black instantly.
+          if (lastValidAmbient) applyAmbient(lastValidAmbient);
+          return;
+        }
+        lastValidAmbient = amb;
+
+        const key = `${amb.left?.r},${amb.left?.g},${amb.left?.b}|${amb.center?.r},${amb.center?.g},${amb.center?.b}|${amb.right?.r},${amb.right?.g},${amb.right?.b}`;
+        if (key === lastAmbientKey) return;
+        lastAmbientKey = key;
+
+        // Feed the actual sampled video colors into the CSS variables so
+        // the glow matches the video, then let the settings panel controls
+        // (intensity / spread / position) shape how it's drawn.
+        if (amb.left) document.documentElement.style.setProperty('--glow-left', `rgba(${amb.left.r},${amb.left.g},${amb.left.b},1)`);
+        if (amb.right) document.documentElement.style.setProperty('--glow-right', `rgba(${amb.right.r},${amb.right.g},${amb.right.b},1)`);
+        if (amb.center) document.documentElement.style.setProperty('--glow-center', `rgba(${amb.center.r},${amb.center.g},${amb.center.b},1)`);
+        applyAmbientSettings();
+      }
+
+      function sampleArtworkForAmbilight() {
+        const img = document.getElementById('artImg');
+        if (!img || !img.complete || img.naturalWidth === 0) return;
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const SW = 120, SH = 68;
+        canvas.width = SW;
+        canvas.height = SH;
+
+        try {
+          ctx.drawImage(img, 0, 0, SW, SH);
+        } catch (e) {
+          return;
+        }
+
+        let data;
+        try {
+          data = ctx.getImageData(0, 0, SW, SH).data;
+        } catch (e) {
+          return;
+        }
+
+        const strips = {
+          left:   { r: 0, g: 0, b: 0, n: 0 },
+          center: { r: 0, g: 0, b: 0, n: 0 },
+          right:  { r: 0, g: 0, b: 0, n: 0 }
+        };
+
+        const leftEnd = SW * 0.18;
+        const rightStart = SW * 0.82;
+
+        for (let y = 0; y < SH; y++) {
+          for (let x = 0; x < SW; x++) {
+            const i = (y * SW + x) * 4;
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const brightness = (r + g + b) / 3;
+            if (brightness < 18) continue;
+
+            let strip;
+            if (x < leftEnd) strip = strips.left;
+            else if (x >= rightStart) strip = strips.right;
+            else strip = strips.center;
+
+            strip.r += r; strip.g += g; strip.b += b; strip.n++;
+          }
+        }
+
+        const result = {};
+        for (const [name, s] of Object.entries(strips)) {
+          if (s.n > 30) {
+            result[name] = {
+              r: Math.round(s.r / s.n),
+              g: Math.round(s.g / s.n),
+              b: Math.round(s.b / s.n)
+            };
+          }
+        }
+        if (Object.keys(result).length) {
+          applyAmbient(result);
+        }
+      }
+
+      function startArtAmbilight() {
+        if (ambilightInterval) return;
+        // ~30fps for smooth glow
+        ambilightInterval = setInterval(sampleArtworkForAmbilight, 33);
+      }
+
+      function stopArtAmbilight() {
+        if (ambilightInterval) {
+          clearInterval(ambilightInterval);
+          ambilightInterval = null;
+        }
+      }
+
+      // Listen for extension ambilight (video mode)
+      videoModeAmbilightListener = (event, amb) => {
+        // Only apply extension ambient in video mode
+        if (videoMode) applyAmbient(amb);
+      };
+      ipcRenderer.on('ambient-update', videoModeAmbilightListener);
+
+      // The extension resolves a signed googlevideo stream URL from the
+      // YouTube tab context (cookies there make the signature valid). The
+      // app plays it directly in `#appVideo` and samples frames for ambilight.
+      let sampleCanvas = null, sampleCtx = null;
+      const SW = 120, SH = 68;
+
+      function sampleFrame() {
+        const vid = document.getElementById('appVideo');
+        if (!vid || vid.videoWidth === 0 || vid.readyState < 2) return;
+        if (!sampleCanvas) {
+          sampleCanvas = document.createElement('canvas');
+          sampleCanvas.width = SW; sampleCanvas.height = SH;
+          sampleCtx = sampleCanvas.getContext('2d');
+        }
+        try { sampleCtx.drawImage(vid, 0, 0, SW, SH); }
+        catch (e) { return; }
+        let data;
+        try { data = sampleCtx.getImageData(0, 0, SW, SH).data; }
+        catch (e) { return; }
+
+        const strips = { left: {r:0,g:0,b:0,n:0}, center: {r:0,g:0,b:0,n:0}, right: {r:0,g:0,b:0,n:0} };
+        const leftEnd = SW * 0.18, rightStart = SW * 0.82;
+        for (let y = 0; y < SH; y++) {
+          for (let x = 0; x < SW; x++) {
+            const i = (y * SW + x) * 4;
+            const r = data[i], g = data[i+1], b = data[i+2];
+            const brightness = (r + g + b) / 3;
+            if (brightness < 18) continue;
+            let strip;
+            if (x < leftEnd) strip = strips.left;
+            else if (x >= rightStart) strip = strips.right;
+            else strip = strips.center;
+            strip.r += r; strip.g += g; strip.b += b; strip.n++;
+          }
+        }
+        const result = {};
+        for (const [name, s] of Object.entries(strips)) {
+          if (s.n > 30) result[name] = { r: Math.round(s.r/s.n), g: Math.round(s.g/s.n), b: Math.round(s.b/s.n) };
+        }
+        if (Object.keys(result).length) {
+          // Boost dark/gray toward warm, saturated tones
+          const boosted = {};
+          for (const [k, v] of Object.entries(result)) {
+            const br = (v.r + v.g + v.b) / 3;
+            const boost = br < 60 ? 3.0 : br < 120 ? 2.2 : 1.6;
+            boosted[k] = {
+              r: Math.min(255, Math.round(v.r * boost + 50) + 25),
+              g: Math.min(255, Math.round(v.g * boost + 40) + 10),
+              b: Math.max(0, Math.round(v.b * boost + 30) - 15)
+            };
+          }
+          applyAmbient(boosted);
+        }
+      }
+
+      function startStreamSampling() {
+        if (window.streamSampleTimer) return;
+        window.streamSampleTimer = setInterval(sampleFrame, 33);
+      }
+      function stopStreamSampling() {
+        if (window.streamSampleTimer) { clearInterval(window.streamSampleTimer); window.streamSampleTimer = null; }
+      }
+
+      let lastStreamUrl = null;
+
+      ipcRenderer.on('youtube-update', (event, data) => {
+        if (data.streamUrl && data.streamUrl.startsWith('http')) {
+          lastStreamUrl = data.streamUrl;
+          if (videoMode) applyStreamToVideo();
+        }
+      });
+
+      function applyStreamToVideo() {
+        if (!lastStreamUrl || !videoMode) return;
+        const vid = document.getElementById('appVideo');
+        if (!vid) return;
+        console.log('[app] applying stream:', lastStreamUrl.slice(0, 80));
+        if (vid.src === lastStreamUrl) { startStreamSampling(); return; }
+        vid.src = lastStreamUrl;
+        vid.currentTime = 0;
+        vid.play().catch(e => console.log('[app] play failed:', e));
+        startStreamSampling();
+      }
+
+      // Start in art mode
+      startArtAmbilight();
+
+      function clearAccent() {
+        ambientGlow.classList.remove('active');
+        bgArt.classList.remove('has-art');
+        document.documentElement.style.setProperty('--accent', '#bb86fc');
+        document.documentElement.style.setProperty('--accent-glow', 'rgba(187,134,252,0.6)');
+        artWrap.style.boxShadow = `
+          0 0 0 1px rgba(255,255,255,0.08),
+          0 40px 80px -20px rgba(0,0,0,0.8)
+        `;
+        titleEl.style.background = 'linear-gradient(135deg, #fff 0%, #bb86fc 100%)';
+      }
+
+      // Listen for updates from the main process (via browser extension)
+      ipcRenderer.on('youtube-update', (event, data) => {
+        if (data.title) {
+          titleEl.textContent = data.title;
+          currentTitle = data.title;
+        }
+        if (data.artist) {
+          artistEl.textContent = data.artist;
+          currentArtist = data.artist;
+        } else if (data.title && data.title.includes(' - ')) {
+          const parts = data.title.split(' - ');
+          if (parts.length === 2) {
+            artistEl.textContent = parts[0].trim();
+            titleEl.textContent = parts[1].trim();
+            currentArtist = parts[0].trim();
+            currentTitle = parts[1].trim();
+          }
+        }
+
+        if (data.isPlaying !== undefined) {
+          isPlaying = data.isPlaying;
+          playBtn.textContent = isPlaying ? '⏸' : '▶';
+          if (videoMode && ytPlayer && typeof ytPlayer.playVideo === 'function') {
+            if (isPlaying) ytPlayer.playVideo();
+            else ytPlayer.pauseVideo();
+          }
+        }
+
+        if (data.videoId && data.videoId !== currentVideoId) {
+          currentVideoId = data.videoId;
+          if (videoMode && ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+            ytPlayer.loadVideoById(currentVideoId);
+          }
+        } else if (data.videoId) {
+          currentVideoId = data.videoId;
+        }
+
+        // Update artwork everywhere
+        if (data.thumbnail) {
+          if (artImg) {
+            artImg.src = data.thumbnail;
+            // Update background art
+            bgImg.src = data.thumbnail;
+          }
+        }
+
+        if (videoMode && ytPlayer && data.currentTime !== undefined && data.currentTime > 0) {
+          const diff = Math.abs(ytPlayer.getCurrentTime() - data.currentTime);
+          if (diff > 2) ytPlayer.seekTo(data.currentTime, true);
+        }
+
+        if (data.duration !== undefined) {
+          duration = data.duration;
+          durationEl.textContent = formatTime(duration);
+        }
+
+        if (data.upcoming) upcoming = data.upcoming;
+        if (data.history) history = data.history;
+
+        renderQueue();
+        updateQueueCount();
+      });
+
+      // Thumbnail accent color (album art) — drives the UI theme
+      // Only applies in art mode; disabled during video mode to prevent
+      // art colors bleeding into the video-frame ambilight.
+      ipcRenderer.on('thumb-color', (event, color) => {
+        if (!color || videoMode) return;
+        applyAccent(`rgb(${color.r},${color.g},${color.b})`);
+      });
+
+      // Load YouTube IFrame Player API
+      function loadYoutubeApi() {
+        if (window.YT && window.YT.Player) return;
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+      }
+      loadYoutubeApi();
+
+      function toggleVideoMode() {
+        videoMode = !videoMode;
+        // Show CURRENT mode label: V = video mode (playing video), A = art mode (album art)
+        videoToggle.textContent = videoMode ? 'V' : 'A';
+        videoToggle.title = videoMode ? 'Switch to Art Mode' : 'Switch to Video Mode';
+
+        // Notify extension to start/stop offscreen document for headless ambilight
+        ipcRenderer.send('youtube-control', { action: 'toggleVideoMode', enabled: videoMode, videoId: currentVideoId });
+
+        if (videoMode && currentVideoId) {
+          // Switch to video mode: embed the YouTube IFrame player directly.
+          // Ambilight colors come from the extension, which samples the
+          // YouTube tab's own <video> element (cross-origin taints the
+          // canvas in the app's renderer, so the app can't sample the
+          // IFrame itself).
+          stopArtAmbilight();
+          ytPlayer = null;
+
+          // Video mode: compact centered box. Art mode keeps the small
+          // centered box.
+          artWrap.style.maxWidth = '720px';
+          artWrap.style.maxHeight = 'calc(100vh - 120px)';
+          artWrap.style.margin = '60px auto';
+          artWrap.style.borderRadius = '8px';
+          artWrap.style.boxShadow = '0 20px 60px rgba(0,0,0,0.6)';
+
+          artWrap.innerHTML = `<div id="videoFrame" style="width:100%;height:100%;position:relative;"></div>
+            <div id="videoError" style="display:none; width:100%; height:100%; align-items:center; justify-content:center; background:rgba(0,0,0,0.9); color:var(--muted); flex-direction:column; gap:20px; position:absolute; top:0; left:0; z-index:10; padding:40px; text-align:center;">
+              <span>Video can't be embedded</span>
+              <button onclick="toggleVideoMode()" style="padding:12px 28px; background:var(--fg); color:var(--bg); border:none; border-radius:100px; font-weight:600; font-size:0.75rem; letter-spacing:0.05em; cursor:pointer;">Back to Art</button>
+            </div>`;
+
+          const initPlayer = () => {
+            if (!window.YT || !window.YT.Player) {
+              setTimeout(initPlayer, 200);
+              return;
+            }
+            ytPlayer = new YT.Player('videoFrame', {
+              videoId: currentVideoId,
+              playerVars: { autoplay: 1, controls: 0, rel: 0, modestbranding: 1, mute: 1 },
+              events: {
+                onError: (event) => {
+                  if (event.data === 153) {
+                    const frame = document.getElementById('videoFrame');
+                    const errorDiv = document.getElementById('videoError');
+                    if (frame && errorDiv) { frame.style.display = 'none'; errorDiv.style.display = 'flex'; }
+                  }
+                },
+                onReady: (event) => {
+                  event.target.mute();
+                  if (isPlaying) event.target.playVideo();
+                  else event.target.pauseVideo();
+                  progressUpdateInterval = setInterval(() => {
+                    if (ytPlayer && videoMode) {
+                      const ct = ytPlayer.getCurrentTime();
+                      const dur = ytPlayer.getDuration();
+                      if (dur > 0) {
+                        currentTimeEl.textContent = formatTime(ct);
+                        progressFill.style.width = `${(ct / dur) * 100}%`;
+                      }
+                    }
+                  }, 500);
+                },
+                onStateChange: (event) => { window.ytPlayerState = event.data; }
+              }
+            });
+          };
+          initPlayer();
+        } else {
+          // Switch back to art mode ambilight (local)
+          if (progressUpdateInterval) clearInterval(progressUpdateInterval);
+          ytPlayer = null;
+          // Restore art box to its normal centered size
+          artWrap.style.maxWidth = '';
+          artWrap.style.maxHeight = '';
+          artWrap.style.margin = '';
+          artWrap.style.borderRadius = '';
+          artWrap.style.boxShadow = '';
+          const currentThumb = artImg ? artImg.src : `https://i.ytimg.com/vi/${currentVideoId}/hqdefault.jpg`;
+          artWrap.innerHTML = `<img id="artImg" src="${currentThumb}" alt="Art">`;
+          artImg = document.getElementById('artImg');
+          startArtAmbilight();
+        }
+      }
+
+      function renderQueue() {
+        let html = '';
+
+        if (currentVideoId && currentTitle) {
+          html += `<div class="queue-section"><div class="queue-section-title">Now Playing</div>`;
+          html += `
+            <div class="queue-item active" data-id="${currentVideoId}">
+              <img src="https://i.ytimg.com/vi/${currentVideoId}/hqdefault.jpg" alt="">
+              <div class="text">
+                <div class="song">${escapeHtml(currentTitle)}</div>
+                <div class="meta"><span>${currentArtist ? escapeHtml(currentArtist) : '▶ Playing'}</span></div>
+              </div>
+            </div>`;
+          html += '</div>';
+        }
+
+        const validUpcoming = upcoming.filter(s => s.title && s.title.trim() && s.id !== currentVideoId);
+        if (validUpcoming.length > 0) {
+          html += '<div class="queue-section"><div class="queue-section-title">Up Next</div>';
+          validUpcoming.forEach((song, i) => {
+            html += `
+              <div class="queue-item" data-id="${song.id}" onclick="playVideo('${song.id}')">
+                <img src="https://i.ytimg.com/vi/${song.id}/hqdefault.jpg" alt="">
+                <div class="text">
+                  <div class="song">${escapeHtml(song.title)}</div>
+                  <div class="meta"><span>Next #${i + 1}</span></div>
+                </div>
+              </div>`;
+          });
+          html += '</div>';
+        }
+
+        const validHistory = history.filter(s => s.title && s.title.trim() && s.id !== currentVideoId);
+        if (validHistory.length > 0) {
+          html += '<div class="queue-section"><div class="queue-section-title">History</div>';
+          validHistory.slice(0, 2).forEach((song, i) => {
+            html += `
+              <div class="queue-item" data-id="${song.id}">
+                <img src="${song.thumbnail || `https://i.ytimg.com/vi/${song.id}/hqdefault.jpg`}" alt="">
+                <div class="text">
+                  <div class="song">${escapeHtml(song.title)}</div>
+                  <div class="meta"><span>History</span></div>
+                </div>
+              </div>`;
+          });
+          html += '</div>';
+        }
+
+        if (!html) html = '<div class="empty-queue">Play something on YouTube<br>to see the queue</div>';
+        queueContent.innerHTML = html;
+      }
+
+      function updateQueueCount() {
+        const total = (currentVideoId ? 1 : 0) + upcoming.length + history.length;
+        queueCount.textContent = total;
+      }
+
+      function playVideo(videoId) {
+        if (!videoId) return;
+
+        console.log('[app] playVideo:', videoId);
+        currentVideoId = videoId;
+
+        // Always tell the extension to play this specific video in the background YouTube tab
+        sendControl({ action: 'playSpecific', videoId });
+
+        // If we're in video mode, load directly in the embedded player too
+        if (videoMode && ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+          ytPlayer.loadVideoById(videoId);
+          ytPlayer.playVideo();
+        }
+      }
+
+      // Delegated click handler on the queue container — catches items
+      // rendered via innerHTML (inline onclick sometimes fails to fire).
+      queueContent.addEventListener('click', (e) => {
+        const item = e.target.closest('.queue-item');
+        if (!item) return;
+        const id = item.getAttribute('data-id');
+        if (!id) return;
+
+        console.log('[QUEUE CLICK] ✓ playVideo:', id);
+
+        // Send playSpecific command immediately
+        sendControl({ action: 'playSpecific', videoId: id });
+
+        // Update local state
+        currentVideoId = id;
+
+        // If in video mode, load in embedded player
+        if (videoMode && ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+          ytPlayer.loadVideoById(id);
+          ytPlayer.playVideo();
+        }
+      });
+
+      // Also log on mousedown to confirm hits
+      queueContent.addEventListener('mousedown', (e) => {
+        const item = e.target.closest('.queue-item');
+        if (item) console.log('[app] mousedown on queue item:', item.getAttribute('data-id'));
+      });
+
+      // GLOBAL CLICK DEBUG: log what element actually receives clicks
+      document.addEventListener('click', (e) => {
+        const target = e.target;
+        const queueItem = target.closest('.queue-item');
+        console.log('[app] GLOBAL CLICK:', {
+          tag: target.tagName,
+          id: target.id,
+          class: target.className,
+          isQueueItem: !!queueItem,
+          queueId: queueItem?.getAttribute('data-id'),
+          clientX: e.clientX,
+          clientY: e.clientY,
+          targetRect: target.getBoundingClientRect ? target.getBoundingClientRect() : null
+        });
+      }, true); // capture phase
+
+      function sendControl(command) {
+        ipcRenderer.send('youtube-control', command);
+      }
+
+      function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      function formatTime(seconds) {
+        if (!seconds || isNaN(seconds)) return '0:00';
+        const mins = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+      }
+
+      function updateVolIcon(val) {
+        const v = parseFloat(val);
+        volIcon.textContent = v === 0 ? '🔇' : v < 0.5 ? '🔉' : '🔊';
+      }
+
+      function seekProgress(e) {
+        const rect = progressBar.getBoundingClientRect();
+        const percent = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        if (duration > 0) sendControl({ action: 'seek', value: percent * duration });
+      }
+
+      function reloadExtension() {
+        ipcRenderer.send('youtube-control', { action: 'reloadExtension' });
+        const btn = document.getElementById('reloadExt');
+        btn.textContent = '⟳';
+        setTimeout(() => btn.textContent = '↻', 1000);
+      }
+
+      // ---- Ambient Light Settings ----
+      const settingsPanel = document.getElementById('settingsPanel');
+      const setIntensity = document.getElementById('setIntensity');
+      const setSpread = document.getElementById('setSpread');
+      const setBoost = document.getElementById('setBoost');
+      const setPosition = document.getElementById('setPosition');
+
+      // Ambient settings state
+      const ambSettings = {
+        intensity: 1,    // 0..1 overall opacity multiplier
+        spread: 70,      // % how far the glow reaches
+        boost: 50,       // 0..100 extra brightness
+        position: 'video' // 'video' = emanate from artWrap, 'screen' = fill screen
+      };
+
+      function toggleSettings() {
+        settingsPanel.classList.toggle('hidden');
+      }
+
+      function applyAmbientSettings() {
+        // Map spread 30..100 to gradient fade distances
+        const s = ambSettings.spread / 100; // 0.3..1.0
+        const fade = Math.round(s * 90);    // up to ~90%
+        const opacity = ambSettings.intensity;
+
+        if (ambSettings.position === 'screen') {
+          // Fill whole screen from edges + center
+          ambientGlow.classList.remove('video-pos');
+          ambientGlow.style.opacity = opacity;
+          ambientGlow.style.background = `
+            radial-gradient(ellipse at 0% 0%, var(--glow-left) 0%, transparent ${fade}%),
+            radial-gradient(ellipse at 100% 0%, var(--glow-right) 0%, transparent ${fade}%),
+            radial-gradient(ellipse at 0% 100%, var(--glow-left) 0%, transparent ${fade}%),
+            radial-gradient(ellipse at 100% 100%, var(--glow-right) 0%, transparent ${fade}%),
+            radial-gradient(ellipse at 50% 0%, var(--glow-center) 0%, transparent ${Math.min(100, fade + 10)}%),
+            radial-gradient(ellipse at 50% 100%, var(--glow-center) 0%, transparent ${Math.min(100, fade + 10)}%),
+            radial-gradient(ellipse at 0% 50%, var(--glow-left) 0%, transparent ${Math.min(100, fade + 5)}%),
+            radial-gradient(ellipse at 100% 50%, var(--glow-right) 0%, transparent ${Math.min(100, fade + 5)}%),
+            radial-gradient(ellipse at 50% 50%, var(--glow-center) 0%, transparent ${Math.min(100, fade + 20)}%)
+          `;
+        } else {
+          // Emanate from the video box (artWrap). Use its center position.
+          const rect = artWrap.getBoundingClientRect();
+          const gx = (rect.left + rect.width / 2) / window.innerWidth * 100;
+          const gy = (rect.top + rect.height / 2) / window.innerHeight * 100;
+          ambientGlow.classList.add('video-pos');
+          ambientGlow.style.opacity = opacity;
+          ambientGlow.style.setProperty('--gx', gx + '%');
+          ambientGlow.style.setProperty('--gy', gy + '%');
+          ambientGlow.style.setProperty('--spread', fade + '%');
+          ambientGlow.style.background = `
+            radial-gradient(ellipse at ${gx}% ${gy}%, var(--glow-center) 0%, transparent ${fade}%),
+            radial-gradient(ellipse at calc(${gx}% - 15%) calc(${gy}% - 15%), var(--glow-left) 0%, transparent ${Math.min(100, fade + 10)}%),
+            radial-gradient(ellipse at calc(${gx}% + 15%) calc(${gy}% + 15%), var(--glow-right) 0%, transparent ${Math.min(100, fade + 10)}%),
+            radial-gradient(ellipse at 0% 0%, var(--glow-left) 0%, transparent 70%),
+            radial-gradient(ellipse at 100% 0%, var(--glow-right) 0%, transparent 70%),
+            radial-gradient(ellipse at 0% 100%, var(--glow-left) 0%, transparent 70%),
+            radial-gradient(ellipse at 100% 100%, var(--glow-right) 0%, transparent 70%),
+            radial-gradient(ellipse at 50% 50%, var(--glow-center) 0%, transparent 92%)
+          `;
+        }
+        ambientGlow.classList.add('active');
+      }
+
+      // Wire up settings controls
+      setIntensity.addEventListener('input', () => {
+        ambSettings.intensity = parseFloat(setIntensity.value);
+        applyAmbientSettings();
+      });
+      setSpread.addEventListener('input', () => {
+        ambSettings.spread = parseFloat(setSpread.value);
+        applyAmbientSettings();
+      });
+      setBoost.addEventListener('input', () => {
+        ambSettings.boost = parseFloat(setBoost.value);
+        applyAmbientSettings();
+      });
+      setPosition.addEventListener('change', () => {
+        ambSettings.position = setPosition.value;
+        applyAmbientSettings();
+      });
+      document.getElementById('closeSettings').addEventListener('click', () => {
+        settingsPanel.classList.add('hidden');
+      });
+
+      // Recompute glow position when window resizes (video position mode)
+      window.addEventListener('resize', () => {
+        if (ambSettings.position === 'video') applyAmbientSettings();
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "MajerPlayer",
+  "description": "Ambient media player console with interactive queue switching and fixed Electron source export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
